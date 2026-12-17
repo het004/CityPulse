@@ -1,0 +1,79 @@
+# Bronze contract — NYC Taxi Zone lookup
+# Source of truth for Bronze ingestion of raw_taxi_zones.
+
+contract:
+  name: bronze_taxi_zones
+  version: 1
+  status: proposed
+  layer: bronze
+  target_table: raw_taxi_zones
+
+source:
+  name: nyc_tlc_taxi_zone_lookup
+  file_name: taxi_zone_lookup.csv
+  url: https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv
+  local_path_when_present: data/raw/taxi_zone_lookup.csv
+  file_size_bytes: 12331
+  sha256: 1a99e105092230f8620f301edcca7f80d3080642ff404d28ed957d3fa222c8ed
+  rows: 265
+  notes: >-
+    Reference lookup: LocationID 1-265 including 264 (Unknown) and
+    265 (Outside of taxi zone). Used by Silver zone validation and
+    Gold dim_taxi_zone.
+
+schema_version: 1
+
+# All source columns are preserved exactly as-is in Bronze.
+columns:
+  - name: LocationID
+    source_type: int64
+    description: Taxi zone identifier, key of this reference table
+  - name: Borough
+    source_type: string
+  - name: Zone
+    source_type: string
+  - name: service_zone
+    source_type: string
+
+ingestion_metadata:
+  - name: ingestion_timestamp
+    type: timestamp
+    description: UTC timestamp of the Bronze ingestion run
+  - name: source_file
+    type: string
+    description: Source file name only, e.g. taxi_zone_lookup.csv
+  - name: source_file_sha256
+    type: string
+    description: Full SHA-256 hex digest of the source file
+  - name: batch_id
+    type: string
+    description: >-
+      Deterministic batch identity: "{file_stem}:{sha256_first_16_hex_chars}",
+      e.g. "taxi_zone_lookup:1a99e105092230f8".
+      Re-ingesting the same file produces the same batch_id.
+  - name: source_record_hash
+    type: string
+    description: Deterministic per-record SHA-256 hex digest (see below)
+  - name: schema_version
+    type: integer
+    description: Contract version applied, currently 1
+
+deterministic_identity:
+  column: source_record_hash
+  algorithm: sha256_hex_lowercase
+  separator: "|"
+  null_token: "<null>"
+  key_field: LocationID
+  fields_in_order:
+    - LocationID
+    - Borough
+    - Zone
+    - service_zone
+  canonical_rendering: >-
+    Integers render as plain decimal, strings as-is, nulls as null_token.
+    Hashing all four fields (not only LocationID) means a changed zone
+    name produces a different hash, which downstream change detection can use.
+
+preservation_rules:
+  - Bronze preserves every source value exactly; no trimming or recoding.
+  - Bronze writes are append-oriented and traced by batch_id + source_file.
