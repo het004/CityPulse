@@ -1,0 +1,151 @@
+# Bronze contract — NWS weather observations
+# Source of truth for Bronze ingestion of raw_weather_observations.
+# Built from an actual preflight response of the NWS latest-observation
+# endpoint for station KLGA (LaGuardia, NYC), 2026-12-17.
+
+contract:
+  name: bronze_weather_observations
+  version: 1
+  status: proposed
+  layer: bronze
+  target_table: raw_weather_observations
+
+source:
+  name: nws_weather_api
+  station_id: KLGA
+  station_name: LaGuardia Airport, NY
+  endpoint: https://api.weather.gov/stations/KLGA/observations/latest
+  method: GET with User-Agent header (required by NWS; no API key)
+  access_date: "2026-12-17"
+  preflight_observation_timestamp: "2026-12-17T09:51:00+00:00"
+  preflight_temperature_c: 3.3
+  notes: >-
+    Current-conditions API only. This is NOT historical weather aligned
+    with Jan 2024 TLC trips; joining this snapshot to historical trips
+    would be misleading. Historical weather (NOAA/Open-Meteo archive)
+    is a separate later decision for fact_weather_mobility.
+
+schema_version: 1
+
+# Flattened fields extracted from properties.* metric objects
+# ({value, unitCode, qualityControl}). Full fidelity is preserved in
+# raw_payload; unit codes and quality flags remain available there.
+columns:
+  - name: station_id
+    source_path: properties.stationId
+    type: string
+  - name: station_name
+    source_path: properties.stationName
+    type: string
+  - name: observation_timestamp
+    source_path: properties.timestamp
+    type: timestamp with timezone
+  - name: temperature_c
+    source_path: properties.temperature.value
+    type: double
+    observed_unit: wmoUnit:degC
+  - name: dewpoint_c
+    source_path: properties.dewpoint.value
+    type: double
+    observed_unit: wmoUnit:degC
+  - name: wind_speed_kmh
+    source_path: properties.windSpeed.value
+    type: double
+    observed_unit: wmoUnit:km_h-1
+  - name: wind_gust_kmh
+    source_path: properties.windGust.value
+    type: double
+    observed_unit: wmoUnit:km_h-1
+  - name: wind_direction_deg
+    source_path: properties.windDirection.value
+    type: double
+    observed_unit: wmoUnit:degree_(angle)
+  - name: barometric_pressure_pa
+    source_path: properties.barometricPressure.value
+    type: double
+    observed_unit: wmoUnit:Pa
+  - name: sea_level_pressure_pa
+    source_path: properties.seaLevelPressure.value
+    type: double
+    observed_unit: wmoUnit:Pa
+  - name: relative_humidity_pct
+    source_path: properties.relativeHumidity.value
+    type: double
+    observed_unit: wmoUnit:percent
+  - name: heat_index_c
+    source_path: properties.heatIndex.value
+    type: double
+    observed_unit: wmoUnit:degC
+    nullable: true
+  - name: wind_chill_c
+    source_path: properties.windChill.value
+    type: double
+    observed_unit: wmoUnit:degC
+    nullable: true
+  - name: visibility_m
+    source_path: properties.visibility.value
+    type: double
+    observed_unit: wmoUnit:m
+    nullable: true
+  - name: text_description
+    source_path: properties.textDescription
+    type: string
+    nullable: true
+  - name: raw_message
+    source_path: properties.rawMessage
+    type: string
+    nullable: true
+  - name: raw_payload
+    description: >-
+      Full NWS GeoJSON response as a compact JSON string, preserved verbatim
+      (as parsed and re-serialized with sorted keys) for fidelity and
+      reprocessing. Flattened columns above are a convenience projection.
+    type: string
+
+ingestion_metadata:
+  - name: ingestion_timestamp
+    type: timestamp
+    description: UTC timestamp of the Bronze ingestion run
+  - name: source_file
+    type: string
+    description: Saved snapshot file name under data/raw/weather/
+  - name: source_file_sha256
+    type: string
+    description: Full SHA-256 hex digest of the saved snapshot JSON file
+  - name: batch_id
+    type: string
+    description: >-
+      Deterministic batch identity: "nws_klga:{snapshot_sha256_first_16_hex_chars}".
+      Re-ingesting the identical snapshot file yields the identical batch_id.
+  - name: source_record_hash
+    type: string
+    description: Deterministic per-record SHA-256 hex digest (see below)
+  - name: schema_version
+    type: integer
+    description: Contract version applied, currently 1
+
+deterministic_identity:
+  column: source_record_hash
+  algorithm: sha256_hex_lowercase
+  separator: "|"
+  null_token: "<null>"
+  fields_in_order:
+    - station_id
+    - observation_timestamp
+    - temperature_c
+    - wind_speed_kmh
+    - wind_direction_deg
+    - text_description
+  canonical_rendering: >-
+    observation_timestamp renders as the original ISO-8601 string from the
+    payload. Doubles via Python repr, nulls as null_token, strings as-is.
+
+known_limitations:
+  - "Release 1 scope is one snapshot ingested and verified. Fetching and
+    appending many snapshots over time (scheduled Lakeflow Job) is a later
+    orchestration step; the batch_id design supports it."
+  - "NWS endpoint returns the latest observation for the station; there is
+    no historical backfill through this endpoint."
+  - "Metric values are frequently null by design (e.g. heatIndex in winter);"
+  - "nulls in flattened columns are expected and must not be treated as
+    ingestion failures."
