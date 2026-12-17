@@ -6,9 +6,9 @@ taxi-zone reference data and weather observations.
 
 ## Status
 
-Stage 1 — Bronze local prototypes complete (gate: `docs/data/bronze_stage1_summary.md`);
+Stage 1 — Bronze local prototypes complete (gate: `docs/bronze_stage1_summary.md`);
 Databricks Bronze also complete and verified against the local oracle
-(`docs/data/bronze_databricks_summary.md`): `workspace.default.raw_yellow_taxi_trips`
+(`docs/bronze_databricks_summary.md`): `workspace.default.raw_yellow_taxi_trips`
 (2,964,624 rows), `raw_taxi_zones` (265), and `raw_weather_observations` (1 snapshot)
 as UC Delta tables fed from the `citypulse_landing` volume. Silver is next.
 
