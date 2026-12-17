@@ -7,11 +7,10 @@ taxi-zone reference data and weather observations.
 ## Status
 
 Stage 1 — Bronze local prototypes complete (gate: `docs/data/bronze_stage1_summary.md`);
-Silver is next. Yellow Taxi (Jan 2024, 2,964,624 rows), Taxi Zones (265 rows),
-and one NWS weather snapshot are ingested to local Bronze Parquet datasets
-following versioned YAML contracts in `data_contracts/`. These are prototypes
-on the path to Databricks Delta tables (Auto Loader / PySpark), not the final
-Delta outputs yet.
+Databricks Bronze also complete and verified against the local oracle
+(`docs/data/bronze_databricks_summary.md`): `workspace.default.raw_yellow_taxi_trips`
+(2,964,624 rows), `raw_taxi_zones` (265), and `raw_weather_observations` (1 snapshot)
+as UC Delta tables fed from the `citypulse_landing` volume. Silver is next.
 
 Architecture follows `CityPulse_Blueprint_v2.pdf`: Bronze / Silver / Gold
 Delta Lake layers on AWS S3 + Databricks, orchestrated with Lakeflow Jobs,
