@@ -1,0 +1,157 @@
+# Bronze contract — NYC TLC Yellow Taxi trips
+# Source of truth for Bronze ingestion of raw_yellow_taxi_trips.
+# Derived from docs/data/tlc_schema.md (local profile of the 2024-01 file).
+
+contract:
+  name: bronze_yellow_taxi_trips
+  version: 1
+  status: proposed
+  layer: bronze
+  target_table: raw_yellow_taxi_trips
+
+source:
+  name: nyc_tlc_yellow_taxi
+  file_month: "2024-01"
+  file_name: yellow_tripdata_2024-01.parquet
+  url: https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2024-01.parquet
+  local_path_when_present: data/raw/yellow_tripdata_2024-01.parquet
+  file_size_bytes: 49961641
+  sha256: c4d59da7bbc8abaeeeb1727947ee93d9891a71acb42854bd80db1571b2030510
+  rows: 2964624
+  row_groups: 3
+
+schema_version: 1
+
+# All source columns are preserved exactly as-is in Bronze.
+# No cleaning, casting fixes, or filtering happen in Bronze;
+# standardization and quarantine are Silver responsibilities.
+columns:
+  - name: VendorID
+    source_type: int32
+    nullable_in_2024_01_profile: false
+  - name: tpep_pickup_datetime
+    source_type: timestamp[us]
+    nullable_in_2024_01_profile: false
+  - name: tpep_dropoff_datetime
+    source_type: timestamp[us]
+    nullable_in_2024_01_profile: false
+  - name: passenger_count
+    source_type: int64
+    nullable_in_2024_01_profile: true
+  - name: trip_distance
+    source_type: double
+    nullable_in_2024_01_profile: false
+  - name: RatecodeID
+    source_type: int64
+    nullable_in_2024_01_profile: true
+  - name: store_and_fwd_flag
+    source_type: large_string
+    nullable_in_2024_01_profile: true
+  - name: PULocationID
+    source_type: int32
+    nullable_in_2024_01_profile: false
+  - name: DOLocationID
+    source_type: int32
+    nullable_in_2024_01_profile: false
+  - name: payment_type
+    source_type: int64
+    nullable_in_2024_01_profile: false
+  - name: fare_amount
+    source_type: double
+    nullable_in_2024_01_profile: false
+  - name: extra
+    source_type: double
+    nullable_in_2024_01_profile: false
+  - name: mta_tax
+    source_type: double
+    nullable_in_2024_01_profile: false
+  - name: tip_amount
+    source_type: double
+    nullable_in_2024_01_profile: false
+  - name: tolls_amount
+    source_type: double
+    nullable_in_2024_01_profile: false
+  - name: improvement_surcharge
+    source_type: double
+    nullable_in_2024_01_profile: false
+  - name: total_amount
+    source_type: double
+    nullable_in_2024_01_profile: false
+  - name: congestion_surcharge
+    source_type: double
+    nullable_in_2024_01_profile: true
+  - name: Airport_fee
+    source_type: double
+    nullable_in_2024_01_profile: true
+
+ingestion_metadata:
+  - name: ingestion_timestamp
+    type: timestamp
+    description: UTC timestamp of the Bronze ingestion run
+  - name: source_file
+    type: string
+    description: Source file name only, e.g. yellow_tripdata_2024-01.parquet
+  - name: source_file_sha256
+    type: string
+    description: Full SHA-256 hex digest of the source file
+  - name: batch_id
+    type: string
+    description: >-
+      Deterministic batch identity derived from the source file and its
+      checksum: "{file_stem}:{sha256_first_16_hex_chars}",
+      e.g. "yellow_tripdata_2024-01:c4d59da7bbc8abae".
+      Re-ingesting the same file produces the same batch_id, so duplicate
+      ingestion is detectable before writing.
+  - name: source_record_hash
+    type: string
+    description: Deterministic per-record SHA-256 hex digest (see below)
+  - name: schema_version
+    type: integer
+    description: Contract version applied, currently 1
+
+deterministic_identity:
+  column: source_record_hash
+  algorithm: sha256_hex_lowercase
+  separator: "|"
+  null_token: "<null>"
+  timestamp_format: "%Y-%m-%d %H:%M:%S.%f"
+  canonical_rendering: >-
+    Integers render as plain decimal. Doubles/doubles render with a single
+    canonical representation chosen by the Bronze implementation and tested
+    for stability (identical input rows must always produce identical hashes
+    within a schema_version). Timestamps render with timestamp_format.
+    Null values render as null_token.
+  fields_in_order:
+    - VendorID
+    - tpep_pickup_datetime
+    - tpep_dropoff_datetime
+    - passenger_count
+    - trip_distance
+    - PULocationID
+    - DOLocationID
+    - payment_type
+    - fare_amount
+    - total_amount
+  known_tradeoff: >-
+    TLC trips have no trip ID. Two genuinely identical trips on all identity
+    fields will share a hash. Accepted for Release 1; documented here rather
+    than hidden. Silver deduplication must account for this explicitly.
+
+preservation_rules:
+  - Bronze preserves every source value exactly, including profile anomalies.
+  - Cleaning, typing fixes, filtering, and quarantine happen in Silver only.
+  - Bronze writes are append-oriented and traced by batch_id + source_file.
+
+known_profile_anomalies_2024_01:
+  - "140162 rows (4.7278%) null in passenger_count, RatecodeID, store_and_fwd_flag, congestion_surcharge, Airport_fee"
+  - "Pickup timestamps range from 2002-12-31 to 2024-02-01; dropoff max 2024-02-02"
+  - "870 rows with dropoff <= pickup (56 with dropoff < pickup); max duration about 6.5 days"
+  - "trip_distance max 312722.3; 60371 zero-distance rows"
+  - "Negative fare_amount on 37448 rows; negative total_amount on 35504 rows"
+  - "PULocationID/DOLocationID always within 1-265 in this file, 0 nulls"
+
+downstream_notes:
+  - Silver quality thresholds are NOT set in this contract; they must be
+    chosen from docs/data/tlc_schema.md distributions in the Silver step.
+  - If a future TLC file adds a column, schema_version increments and Silver
+    must handle nulls for prior rows (schema-evolution acceptance test).
